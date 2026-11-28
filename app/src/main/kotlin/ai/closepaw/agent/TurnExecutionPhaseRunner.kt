@@ -317,14 +317,18 @@ internal class TurnExecutionPhaseRunner(
                         )
                 }
 
-                return runCatching { captureObservationWithSnapshot() }
-                        .getOrElse { e ->
-                                Log.w(TAG, "Post-action screen capture failed; falling back to text-only observation", e)
-                                ObservationCapture(
-                                        observation = ToolObservation.TextOutput(formatToolResult(toolResult)),
-                                        snapshot = null
-                                )
-                        }
+                // BUG-001: runCatching swallows CancellationException; rethrow it.
+                return try {
+                        captureObservationWithSnapshot()
+                } catch (ce: kotlinx.coroutines.CancellationException) {
+                        throw ce
+                } catch (e: Exception) {
+                        Log.w(TAG, "Post-action screen capture failed; falling back to text-only observation", e)
+                        ObservationCapture(
+                                observation = ToolObservation.TextOutput(formatToolResult(toolResult)),
+                                snapshot = null
+                        )
+                }
         }
 
         private data class ObservationCapture(

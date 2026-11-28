@@ -138,8 +138,8 @@ class AppSettingsStore(private val context: Context) {
         val approvalModeName = prefs.getString(KEY_APPROVAL_MODE, DEFAULT_APPROVAL_MODE.name)
                 ?: DEFAULT_APPROVAL_MODE.name
         val approvalMode = try {
-            val parsed = ApprovalMode.valueOf(approvalModeName)
-            if (parsed == ApprovalMode.ALWAYS_ASK) DEFAULT_APPROVAL_MODE else parsed
+            // SEC-003: preserve explicit ALWAYS_ASK; don't silently downgrade to SMART.
+            ApprovalMode.valueOf(approvalModeName)
         } catch (_: Exception) {
             DEFAULT_APPROVAL_MODE
         }

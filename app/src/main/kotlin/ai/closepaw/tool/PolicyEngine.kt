@@ -62,7 +62,15 @@ class PolicyEngine(
         val tool = ToolName.from(toolName)
 
         // 1. Non-screen-changing tools → always allow.
-        if (!tool.isScreenChanging) return PolicyDecision.Allow
+        //    SEC-002: shell-like tools execute arbitrary commands and are NOT read-only.
+        //    They must not bypass the user's explicit ALWAYS_ASK contract. Other modes unchanged.
+        val shellLike = tool == ToolName.Shell || tool == ToolName.TermuxShell
+        if (!tool.isScreenChanging) {
+            if (shellLike && currentMode == ApprovalMode.ALWAYS_ASK) {
+                return PolicyDecision.AskUser(reason = "Shell execution requires approval", appTier = effectiveTier)
+            }
+            return PolicyDecision.Allow
+        }
 
         // 2. Escape actions (back/home) → always allow (agent must not be trapped).
         if (isEscape(tool, params)) return PolicyDecision.Allow

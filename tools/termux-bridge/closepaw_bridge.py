@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """ClosePaw Termux bridge daemon."""
-BRIDGE_VERSION = "1"
+BRIDGE_VERSION = "2"
 import argparse
 import errno
+import hmac
 import json
 import os
 import select
@@ -34,6 +35,16 @@ def workspace_root():
     path = Path(os.path.expanduser(raw)).resolve()
     path.mkdir(parents=True, exist_ok=True)
     return path
+def bridge_token():
+    """Shared secret required for privileged requests. Empty string == not configured."""
+    raw = os.environ.get("CLOSEPAW_BRIDGE_TOKEN", "").strip()
+    if raw:
+        return raw
+    try:
+        return (Path.home() / ".closepaw" / "token").read_text().strip()
+    except OSError:
+        return ""
+
 def port_in_use():
     print("port_in_use", file=sys.stderr)
     sys.exit(1)
@@ -301,6 +312,15 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(data)
         self.close_connection = True
+    def authorized(self):
+        token = bridge_token()
+        if not token:
+            return False
+        supplied = self.headers.get("X-ClosePaw-Token", "")
+        if not isinstance(supplied, str) or not supplied:
+            return False
+        return hmac.compare_digest(token.encode("utf-8"), supplied.encode("utf-8"))
+
     def read_json(self):
         old_timeout = self.connection.gettimeout()
         self.connection.settimeout(5)
@@ -332,6 +352,16 @@ class Handler(BaseHTTPRequestHandler):
         self.server.touch_request()
         if self.path.split("?", 1)[0] != "/v1/exec":
             self.send_json(404, {"error": "not_found"})
+            return
+        # SEC-001: reject cross-origin browser CSRF + require token; JSON required.
+        if self.headers.get("Origin"):
+            self.send_json(403, {"error": "origin_forbidden"})
+            return
+        if self.headers.get_content_type() != "application/json":
+            self.send_json(415, {"error": "unsupported_media_type"})
+            return
+        if not self.authorized():
+            self.send_json(401, {"error": "unauthorized"})
             return
         try:
             spec = parse_exec(self.read_json())

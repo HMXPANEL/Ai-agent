@@ -84,7 +84,8 @@ class OAuthCallbackServer(private val expectedState: String) {
     /** Start listening. Call from IO dispatcher. */
     fun start(): Boolean {
         return try {
-            serverSocket = ServerSocket(OAuthConfig.CALLBACK_PORT).apply {
+            // SEC-005: bind loopback only.
+            serverSocket = ServerSocket(OAuthConfig.CALLBACK_PORT, 50, java.net.InetAddress.getLoopbackAddress()).apply {
                 soTimeout = 120_000 // 2 min timeout
             }
             Log.d(TAG, "Listening on localhost:${OAuthConfig.CALLBACK_PORT}")
