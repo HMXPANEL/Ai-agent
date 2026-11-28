@@ -28,6 +28,8 @@ import kotlin.coroutines.resumeWithException
 class TermuxShellTool(
     private val httpClient: OkHttpClient = OkHttpClient(),
     private val bridgeBaseUrl: String = DEFAULT_BRIDGE_BASE_URL,
+    /** SEC-001: shared-secret provider for loopback bridge; null/blank adds no header. */
+    private val tokenProvider: () -> String? = { null },
 ) : ToolSpec {
     override val name: String = "termux_shell"
 
@@ -131,7 +133,8 @@ class TermuxShellTool(
             validationErrors = validationErrors,
             params = invocationParams,
             httpClient = httpClient,
-            bridgeBaseUrl = bridgeBaseUrl.trimEnd('/')
+            bridgeBaseUrl = bridgeBaseUrl.trimEnd('/'),
+            tokenProvider = tokenProvider
         )
     }
 
@@ -174,6 +177,7 @@ class TermuxShellTool(
         override val params: JSONObject,
         private val httpClient: OkHttpClient,
         private val bridgeBaseUrl: String,
+        private val tokenProvider: () -> String?,
     ) : ToolInvocation {
         override val toolName: String = "termux_shell"
 
@@ -221,10 +225,13 @@ class TermuxShellTool(
                 put("timeout_ms", timeoutMs)
                 env?.let { put("env", it) }
             }
-            return Request.Builder()
+            val builder = Request.Builder()
                 .url("$bridgeBaseUrl/v1/exec")
                 .post(bodyJson.toString().toRequestBody(JSON_MEDIA_TYPE))
-                .build()
+            tokenProvider()?.takeIf { it.isNotBlank() }?.let { token ->
+                builder.header(ai.closepaw.termux.TERMUX_BRIDGE_TOKEN_HEADER, token)
+            }
+            return builder.build()
         }
 
         private fun clientForTimeout(): OkHttpClient {

@@ -120,7 +120,7 @@ class OnboardingViewModel(
                     store.saveOutcome(WizardStep.ApiKey, StepOutcome.Done)
                     outcomes = outcomes.copy(apiKey = StepOutcome.Done)
                     stepState = ApiKeyStepState.OAuthSuccess(tokens.email ?: "")
-                    Log.d(TAG, "OAuth success, email=${tokens.email}")
+                    Log.d(TAG, "OAuth success")
                     delay(AUTO_ADVANCE_DELAY_MS)
                     advanceToNextStep()
                 }

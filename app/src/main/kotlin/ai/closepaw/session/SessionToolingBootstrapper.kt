@@ -127,6 +127,14 @@ internal object SessionToolingBootstrapper {
             Log.w(TAG, "Registering termux_shell without a Context; bridge manager not touched")
         }
 
-        register(TermuxShellTool(httpClient = OkHttpClient()))
+        // SEC-001: authorize against the per-install bridge token.
+        val tokenProvider: () -> String? =
+            if (context != null) {
+                val store = ai.closepaw.termux.TermuxBridgeTokenStore.get(context.applicationContext)
+                { store.token() }
+            } else {
+                { null }
+            }
+        register(TermuxShellTool(httpClient = OkHttpClient(), tokenProvider = tokenProvider))
     }
 }

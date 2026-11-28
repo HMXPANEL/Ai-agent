@@ -85,7 +85,14 @@ private suspend fun captureAttempt(
     delayMs: Long
 ): CaptureAttempt {
     delay(delayMs)
-    val result = runCatching { platform.captureScreen() }
+    // BUG-002: runCatching swallows CancellationException; rethrow it.
+    val result = try {
+        Result.success(platform.captureScreen())
+    } catch (ce: kotlinx.coroutines.CancellationException) {
+        throw ce
+    } catch (e: Exception) {
+        Result.failure(e)
+    }
     return CaptureAttempt(
         snapshot = result.getOrNull(),
         failureMessage = result.exceptionOrNull()?.message

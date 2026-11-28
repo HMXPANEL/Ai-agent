@@ -24,25 +24,28 @@ class TermuxBridgeManager internal constructor(
     private val healthProbe: TermuxHealthProbe,
     private val termuxInstallProbe: TermuxInstallProbe,
     private val bridgePayloadBase64: suspend () -> String,
-    private val managerScope: CoroutineScope
+    private val managerScope: CoroutineScope,
+    private val bridgeTokenProvider: () -> String = { "" }
 ) {
     companion object {
         private const val TAG = "TermuxBridgeManager"
         private const val BRIDGE_IDENTITY = "closepaw-bridge"
-        private const val BRIDGE_VERSION_EXPECTED = "1"
+        private const val BRIDGE_VERSION_EXPECTED = "2"
         private const val HEALTH_URL = "http://127.0.0.1:18422/v1/health"
         private const val PROBE_TIMEOUT_MS = 10_000L
         private const val INSTALL_TIMEOUT_MS = 180_000L
         private const val DEPLOY_TIMEOUT_MS = 30_000L
         private const val START_TIMEOUT_MS = 10_000L
         private const val HEALTH_READY_TIMEOUT_MS = 10_000L
-        private const val DEPLOY_BRIDGE_COMMAND =
+        // SEC-001: write per-install token (0600) as fallback for bridge-internal checks.
+        private fun deployBridgeCommand(token: String): String =
             "mkdir -p ~/.closepaw ~/closepaw/workspace ~/closepaw/artifacts ~/closepaw/logs && " +
                 "tmpf=${'$'}(mktemp ~/.closepaw/bridge.py.XXXXXX) && " +
                 "trap 'rm -f \"${'$'}tmpf\"' EXIT && " +
                 "base64 -d > \"${'$'}tmpf\" && " +
                 "python3 -m py_compile \"${'$'}tmpf\" && " +
                 "mv \"${'$'}tmpf\" ~/.closepaw/bridge.py && " +
+                "printf %s \"$token\" > ~/.closepaw/token && chmod 600 ~/.closepaw/token && " +
                 "trap - EXIT && echo CLOSEPAW_DEPLOY=ok"
         private const val BRIDGE_EXISTS_COMMAND =
             "test -f ~/.closepaw/bridge.py && echo CLOSEPAW_BRIDGE=present"
@@ -57,9 +60,10 @@ class TermuxBridgeManager internal constructor(
                 "$TERMUX_PREFIX/bin/apt update -y -o Acquire::Check-Valid-Until=false && " +
                 "$TERMUX_PREFIX/bin/apt install -y python git ripgrep -o Acquire::Check-Valid-Until=false && " +
                 "command -v python3 && command -v git && command -v rg)"
-        private const val START_BRIDGE_COMMAND =
+        // SEC-001: pass shared-secret token to bridge process env.
+        private fun startBridgeCommand(token: String): String =
             "mkdir -p ~/closepaw/logs || exit 1; " +
-                "nohup python3 ~/.closepaw/bridge.py >/dev/null 2>~/closepaw/logs/bridge.err </dev/null & " +
+                "CLOSEPAW_BRIDGE_TOKEN=$token nohup python3 ~/.closepaw/bridge.py >/dev/null 2>~/closepaw/logs/bridge.err </dev/null & " +
                 "pid=${'$'}!; sleep 1; " +
                 "if ! kill -0 ${'$'}pid 2>/dev/null; then " +
                 "echo CLOSEPAW_START=failed; cat ~/closepaw/logs/bridge.err; exit 1; fi; " +
@@ -86,7 +90,8 @@ class TermuxBridgeManager internal constructor(
         healthProbe = HttpTermuxHealthProbe(HEALTH_URL, BRIDGE_IDENTITY, BRIDGE_VERSION_EXPECTED),
         termuxInstallProbe = AndroidTermuxInstallProbe(context.applicationContext.packageManager),
         bridgePayloadBase64 = suspend { loadBridgePayloadBase64(context.applicationContext) },
-        managerScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        managerScope = CoroutineScope(SupervisorJob() + Dispatchers.IO),
+        bridgeTokenProvider = { TermuxBridgeTokenStore.get(context.applicationContext).token() }
     )
 
     suspend fun setup(): TermuxBridgeStatus =
@@ -192,7 +197,7 @@ class TermuxBridgeManager internal constructor(
         val deploy =
             try {
                 commandRunner.runShell(
-                    DEPLOY_BRIDGE_COMMAND,
+                    deployBridgeCommand(bridgeTokenProvider()),
                     stdinBase64 = bridgePayloadBase64(),
                     timeoutMs = DEPLOY_TIMEOUT_MS
                 )
@@ -273,7 +278,7 @@ class TermuxBridgeManager internal constructor(
     private suspend fun startBridge(): StartResult {
         val result =
             try {
-                commandRunner.runShell(START_BRIDGE_COMMAND, timeoutMs = START_TIMEOUT_MS)
+                commandRunner.runShell(startBridgeCommand(bridgeTokenProvider()), timeoutMs = START_TIMEOUT_MS)
             } catch (e: RunCommandError) {
                 return StartResult.Failed(e.toReason(NeedsSetupReason.UNKNOWN))
             }
