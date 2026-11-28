@@ -131,7 +131,7 @@ internal object SessionToolingBootstrapper {
         val tokenProvider: () -> String? =
             if (context != null) {
                 val store = ai.closepaw.termux.TermuxBridgeTokenStore.get(context.applicationContext)
-                { store.token() }
+                store::token
             } else {
                 { null }
             }
